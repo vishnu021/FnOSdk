@@ -284,6 +284,24 @@ public class KiteWebSocket {
         return rebuilt ? base + " rebuild=true" : base;
     }
 
+    /**
+     * True if {@code isConnected}, or if the flag was cleared by a stale onDisconnected while the current socket is in fact open:
+     * Kite's own pong-timeout reconnect reuses the same KiteTicker, so the replaced socket's late onDisconnected passes
+     * {@link #isStale} and can arrive while {@code isConnectionOpen()} still reads false (D-16n-01, prod 02-11 and 16-11). Resyncs the
+     * flag in that case. Not while a rebuild is pending (the rebuilt ticker's onConnected subscribes everything). Call under tokenLock.
+     */
+    private boolean socketLive() {
+        if (isConnected) {
+            return true;
+        }
+        if (tickerProvider == null || rebuildPending || !tickerProvider.isConnectionOpen()) {
+            return false;
+        }
+        isConnected = true;
+        log.warn("WS_CONNECTED_RESYNC: isConnected was false but the current socket is open (stale onDisconnected after a Kite reconnect)");
+        return true;
+    }
+
     /** Re-sends every known token on the current socket, if connected. No-op when the websocket is disabled. */
     public void forceResubscribe() {
         if (!connectToWebSocket) {
@@ -291,7 +309,7 @@ public class KiteWebSocket {
         }
         tokenLock.lock();
         try {
-            if (tickerProvider == null || !isConnected) {
+            if (!socketLive()) {
                 log.warn("WS_RESUBSCRIBE: skipped, websocket not connected");
                 return;
             }
@@ -452,7 +470,7 @@ public class KiteWebSocket {
             if (newTokensToAdd.isEmpty()) {
                 log.info("No new tokens to add - all {} tokens were already subscribed or queued: {}", allTokens.size(), allTokens);
             } else {
-                if (isConnected) {
+                if (socketLive()) {
                     log.info("WebSocket connected - subscribing to {} new tokens immediately: {}", newTokensToAdd.size(), newTokensToAdd);
                     tickerProvider.subscribe(new ArrayList<>(newTokensToAdd));
                     tickerProvider.setMode(new ArrayList<>(newTokensToAdd), KiteTicker.modeFull);

@@ -1102,6 +1102,64 @@ class KiteWebSocketTest {
             assertFalse(getIsConnected(ws));
         }
 
+        /**
+         * D-16n-01 (prod 02-11 10:14, 16-11 10:23): Kite's own pong-timeout reconnect reuses the same KiteTicker. The new socket's
+         * onConnected re-subscribes and sets isConnected; the old socket's onDisconnected arrives ~10 ms later while
+         * isConnectionOpen() still reads false, so it clears isConnected and nothing sets it back. The socket is live afterwards.
+         */
+        private void kiteInternalReconnectThenStaleDisconnect(OnConnect onConnect, OnDisconnect disconnect) {
+            onConnect.onConnected();
+            when(mockTicker.isConnectionOpen()).thenReturn(false);
+            disconnect.onDisconnected();
+            when(mockTicker.isConnectionOpen()).thenReturn(true);
+        }
+
+        @Test
+        @DisplayName("D-16n-01: forceResubscribe after a Kite-internal reconnect and a stale disconnect sends every token on the live socket")
+        void forceResubscribeAfterStaleDisconnectOnLiveSocketSendsAllTokens() throws Exception {
+            KiteWebSocket ws = new KiteWebSocket(true, instrumentCache);
+            OnConnect onConnect = connectedWithOptions(ws, mockTicker);
+            OnDisconnect disconnect = captureDisconnected(mockTicker);
+            kiteInternalReconnectThenStaleDisconnect(onConnect, disconnect);
+            clearInvocations(mockTicker);
+
+            ws.forceResubscribe();
+
+            assertEquals(6, lastSubscribe(mockTicker).size());
+            assertTrue(getIsConnected(ws));
+        }
+
+        @Test
+        @DisplayName("D-16n-01: new tokens after a Kite-internal reconnect and a stale disconnect are subscribed immediately on the live socket")
+        void appendAfterStaleDisconnectOnLiveSocketSubscribesImmediately() throws Exception {
+            KiteWebSocket ws = new KiteWebSocket(true, instrumentCache);
+            OnConnect onConnect = connectedWithOptions(ws, mockTicker);
+            OnDisconnect disconnect = captureDisconnected(mockTicker);
+            kiteInternalReconnectThenStaleDisconnect(onConnect, disconnect);
+            clearInvocations(mockTicker);
+            when(instrumentCache.getInstrument("OPT3")).thenReturn(Optional.of(1003L));
+
+            ws.appendWebSocketSymbolsList(List.of("OPT3"), false);
+
+            assertEquals(List.of(1003L), lastSubscribe(mockTicker));
+        }
+
+        @Test
+        @DisplayName("D-16n-01 guard: forceResubscribe still skips when the current socket is really closed")
+        void forceResubscribeSkipsWhenSocketReallyClosed() throws Exception {
+            KiteWebSocket ws = new KiteWebSocket(true, instrumentCache);
+            connectedWithOptions(ws, mockTicker);
+            OnDisconnect disconnect = captureDisconnected(mockTicker);
+            when(mockTicker.isConnectionOpen()).thenReturn(false);
+            disconnect.onDisconnected();
+            clearInvocations(mockTicker);
+
+            ws.forceResubscribe();
+
+            verify(mockTicker, never()).subscribe(any());
+            assertFalse(getIsConnected(ws));
+        }
+
         @Test
         @DisplayName("a second initialize tears down the first ticker and subscribes the full set once")
         void secondInitializeTearsDownFirstTicker() throws Exception {
