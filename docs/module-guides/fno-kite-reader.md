@@ -229,6 +229,15 @@ under `tokenLock`), and a `RuntimeException` from a `connect()` that returned in
 runs. A replaced or abandoned ticker that connects late (for example through its own Kite reconnect) is disconnected
 in its `onConnected` instead of being left as a second live socket.
 
+**Stale disconnect on a live socket (OAV2 D-16n-01).** Kite's own pong-timeout reconnect (5 s without a pong) reuses the
+**same** `KiteTicker`, so the stale-ticker check cannot tell the replaced socket from the new one. The replaced socket's late
+`onDisconnected` can arrive ~10 ms after the new socket's `onConnected` while `isConnectionOpen()` still reads false, and it
+clears `isConnected` (prod 02-11 and 16-11-2026: `WS_RESUBSCRIBE … (reconnect=true)`, then `disconnected`, then
+`WS_DISCONNECT_IGNORED`). `forceResubscribe()` and `appendWebSocketSymbolsList()` therefore check `socketLive()`: the flag,
+or — when the current ticker's socket is open and no rebuild is pending — resync it, log
+`WS_CONNECTED_RESYNC: isConnected was false but the current socket is open …` and proceed. A really closed socket still
+logs `WS_RESUBSCRIBE: skipped, websocket not connected` and queues new tokens for the next `onConnected`.
+
 ### Instrument Utilities
 
 | Method | Returns | Description |
