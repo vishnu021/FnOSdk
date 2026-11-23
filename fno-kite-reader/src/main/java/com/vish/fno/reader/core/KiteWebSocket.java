@@ -488,9 +488,28 @@ public class KiteWebSocket {
         }
     }
 
+    /**
+     * Stops the live feed for good: auto-reconnect off, then disconnect (which also cancels KiteTicker's
+     * non-daemon pong-check/reconnect timer), and marks the socket not connected. Null-safe before
+     * {@link #initialize}, never throws.
+     *
+     * <p>{@code @PreDestroy} fires only when this object is a Spring bean; {@link KiteService} creates it with
+     * {@code new}, so OAV2 calls {@link KiteService#disconnectWebSocket()} from a shutdown lifecycle instead
+     * (OAV2 A-16-01: ticks reached the closed tick-file writer after it shut down).
+     */
     @PreDestroy
     public void disconnect() {
-        log.info("Disconnecting...");
-        tickerProvider.disconnect();
+        KiteTicker ticker;
+        tokenLock.lock();
+        try {
+            isConnected = false;
+            ticker = tickerProvider;
+        } finally {
+            tokenLock.unlock();
+        }
+        log.info("Disconnecting... (tickerPresent={})", ticker != null);
+        if (ticker != null) {
+            stopTicker(ticker);
+        }
     }
 }

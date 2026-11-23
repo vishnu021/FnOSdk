@@ -617,4 +617,11 @@ class KiteServiceTest {
         // Assert - no subscription attempted
         verify(kiteWebSocket, never()).appendWebSocketSymbolsList(any(), anyBoolean());
     }
+
+    @Test
+    void disconnectWebSocketStopsTheFeed() {
+        kiteService.disconnectWebSocket();
+
+        verify(kiteWebSocket).disconnect();
+    }
 }

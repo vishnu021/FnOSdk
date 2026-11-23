@@ -55,6 +55,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -639,6 +640,53 @@ class KiteWebSocketTest {
             webSocket.disconnect();
 
             // Assert
+            verify(mockTicker).disconnect();
+        }
+
+        @Test
+        @DisplayName("A-16-01: disconnect turns auto-reconnect off before disconnecting, so the feed stays down")
+        void disconnectTurnsReconnectOffFirst() throws Exception {
+            KiteWebSocket webSocket = new KiteWebSocket(true, instrumentCache);
+            injectTickerProvider(webSocket);
+
+            webSocket.disconnect();
+
+            InOrder order = inOrder(mockTicker);
+            order.verify(mockTicker).setTryReconnection(false);
+            order.verify(mockTicker).disconnect();
+        }
+
+        @Test
+        @DisplayName("A-16-01: disconnect marks the socket not connected")
+        void disconnectClearsConnectedFlag() throws Exception {
+            KiteWebSocket webSocket = new KiteWebSocket(true, instrumentCache);
+            injectTickerProvider(webSocket);
+            setIsConnected(webSocket, true);
+
+            webSocket.disconnect();
+
+            assertFalse(getIsConnected(webSocket));
+        }
+
+        @Test
+        @DisplayName("A-16-01: disconnect before initialize is a no-op")
+        void disconnectBeforeInitializeIsNoOp() {
+            KiteWebSocket webSocket = new KiteWebSocket(true, instrumentCache);
+
+            webSocket.disconnect();
+
+            verifyNoInteractions(mockTicker);
+        }
+
+        @Test
+        @DisplayName("A-16-01: disconnect never throws when the ticker fails to stop")
+        void disconnectSwallowsTickerFailure() throws Exception {
+            KiteWebSocket webSocket = new KiteWebSocket(true, instrumentCache);
+            injectTickerProvider(webSocket);
+            doThrow(new IllegalStateException("socket gone")).when(mockTicker).disconnect();
+
+            webSocket.disconnect();
+
             verify(mockTicker).disconnect();
         }
     }

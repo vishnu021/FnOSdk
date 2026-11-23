@@ -338,6 +338,14 @@ public class KiteService {
         kiteWebSocket.rebuild(session.getKiteSdk());
     }
 
+    /**
+     * Stops the live tick feed for good (auto-reconnect off, then disconnect). For application shutdown:
+     * call it before any tick consumer is torn down, so the reader thread delivers no tick to a closed writer.
+     */
+    public void disconnectWebSocket() {
+        kiteWebSocket.disconnect();
+    }
+
     public List<Long> getSubscribedWebSocketTokens() {
         return kiteWebSocket.getSubscribedTokens();
     }
