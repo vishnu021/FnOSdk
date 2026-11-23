@@ -689,6 +689,84 @@ class KiteWebSocketTest {
 
             verify(mockTicker).disconnect();
         }
+
+        private OnConnect initializedOnConnect(KiteWebSocket ws, KiteTicker ticker) {
+            ws.setTickerFactory(kc -> ticker);
+            ws.initialize(mock(KiteConnect.class));
+            ArgumentCaptor<OnConnect> cap = ArgumentCaptor.forClass(OnConnect.class);
+            verify(ticker).setOnConnectedListener(cap.capture());
+            return cap.getValue();
+        }
+
+        @Test
+        @DisplayName("A-16-01: a connect still in flight at disconnect does not revive the feed on its late onConnected")
+        void lateOnConnectedAfterDisconnectStopsTheTicker() {
+            KiteWebSocket ws = new KiteWebSocket(true, instrumentCache);
+            OnConnect onConnect = initializedOnConnect(ws, mockTicker);
+
+            ws.disconnect();
+            clearInvocations(mockTicker);
+            onConnect.onConnected();
+
+            verify(mockTicker, never()).subscribe(any());
+            verify(mockTicker).setTryReconnection(false);
+            verify(mockTicker).disconnect();
+            assertEquals(0, ws.getSubscribedTokensCount());
+        }
+
+        @Test
+        @DisplayName("A-16-01: rebuild after disconnect is refused")
+        void rebuildAfterDisconnectIsRefused() {
+            KiteWebSocket ws = new KiteWebSocket(true, instrumentCache);
+            initializedOnConnect(ws, mockTicker);
+            AtomicInteger built = new AtomicInteger();
+            ws.setTickerFactory(kc -> {
+                built.incrementAndGet();
+                return mock(KiteTicker.class);
+            });
+
+            ws.disconnect();
+            ws.rebuild(mock(KiteConnect.class));
+
+            assertEquals(0, built.get());
+        }
+
+        @Test
+        @DisplayName("A-16-01: initialize after disconnect is refused")
+        void initializeAfterDisconnectIsRefused() {
+            KiteWebSocket ws = new KiteWebSocket(true, instrumentCache);
+            AtomicInteger built = new AtomicInteger();
+            ws.setTickerFactory(kc -> {
+                built.incrementAndGet();
+                return mock(KiteTicker.class);
+            });
+
+            ws.disconnect();
+            ws.initialize(mock(KiteConnect.class));
+
+            assertEquals(0, built.get());
+        }
+
+        @Test
+        @DisplayName("A-16-01: ticks already in flight after disconnect are dropped, order updates still pass")
+        void ticksAfterDisconnectAreDroppedOrderUpdatesPass() {
+            KiteWebSocket ws = new KiteWebSocket(true, instrumentCache);
+            ws.setOnTickerArrivalListener(mockOnTicks);
+            ws.setOnOrderUpdateListener(mockOnOrderUpdate);
+            initializedOnConnect(ws, mockTicker);
+            ArgumentCaptor<OnTicks> ticks = ArgumentCaptor.forClass(OnTicks.class);
+            verify(mockTicker).setOnTickerArrivalListener(ticks.capture());
+            ArgumentCaptor<OnOrderUpdate> updates = ArgumentCaptor.forClass(OnOrderUpdate.class);
+            verify(mockTicker).setOnOrderUpdateListener(updates.capture());
+
+            ws.disconnect();
+            ticks.getValue().onTicks(new ArrayList<>());
+            Order fill = new Order();
+            updates.getValue().onOrderUpdate(fill);
+
+            verify(mockOnTicks, never()).onTicks(any());
+            verify(mockOnOrderUpdate).onOrderUpdate(fill);
+        }
     }
 
     // =======================================================================

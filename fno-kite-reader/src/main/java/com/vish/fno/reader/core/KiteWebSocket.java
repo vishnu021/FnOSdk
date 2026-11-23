@@ -48,6 +48,9 @@ public class KiteWebSocket {
     // The ticker whose connect() was abandoned at the bound; it stays tickerProvider until the next rebuild,
     // so its late callbacks are recognised as stale by identity with this field.
     private volatile KiteTicker abandonedTicker;
+    // True after disconnect(): the feed stays down for the rest of the process (OAV2 A-16-01). Set under tokenLock, so a
+    // late onConnected (subscribeIfCurrent, same lock) of a connect still in flight is ordered against it and stops its ticker.
+    private volatile boolean closed;
     // ReentrantLock instead of synchronized to avoid pinning virtual threads to carrier threads.
     // synchronized pins because intrinsic monitors are tied to the OS thread's stack frame;
     // ReentrantLock uses LockSupport.park() which the JVM recognizes as a virtual thread yield point.
@@ -85,6 +88,10 @@ public class KiteWebSocket {
         // rebuild() does not call initialize(); it calls retireCurrentTicker()/startTicker() directly under the same lock.
         rebuildLock.lock();
         try {
+            if (closed) {
+                log.warn("WS_CLOSED: initialize refused, the websocket was disconnected for shutdown");
+                return;
+            }
             if (tickerProvider != null) {
                 log.info("WS_REINITIALIZE: tearing down existing ticker");
                 retireCurrentTicker();
@@ -227,6 +234,11 @@ public class KiteWebSocket {
                 log.debug("WS_STALE_TICKER: ticks from replaced ticker dropped");
                 return;
             }
+            if (closed) {
+                // Frames already received when disconnect() ran: their consumers may be closing (A-16-01). Order updates
+                // still pass, so a REAL fill in flight at shutdown is recorded.
+                return;
+            }
             if (onTickerArrivalListener != null) {
                 onTickerArrivalListener.onTicks(ticks);
             }
@@ -248,6 +260,10 @@ public class KiteWebSocket {
         try {
             if (isStale(ticker)) {
                 log.info("WS_RESUBSCRIBE: stale-ticker onConnected ignored");
+                return false;
+            }
+            if (closed) {
+                log.info("WS_CLOSED: onConnected after disconnect ignored; stopping the ticker");
                 return false;
             }
             boolean reconnect = !subscribedTokens.isEmpty();
@@ -332,6 +348,10 @@ public class KiteWebSocket {
             return;
         }
         try {
+            if (closed) {
+                log.warn("WS_CLOSED: rebuild refused, the websocket was disconnected for shutdown");
+                return;
+            }
             retireCurrentTicker();
             rebuildPending = true;
             startTicker(kiteSdk);
@@ -490,8 +510,10 @@ public class KiteWebSocket {
 
     /**
      * Stops the live feed for good: auto-reconnect off, then disconnect (which also cancels KiteTicker's
-     * non-daemon pong-check/reconnect timer), and marks the socket not connected. Null-safe before
-     * {@link #initialize}, never throws.
+     * non-daemon pong-check/reconnect timer), and marks the socket not connected. Sticky: afterwards
+     * {@link #initialize} and {@link #rebuild} are refused, a late {@code onConnected} (a connect still in flight)
+     * stops its ticker instead of subscribing, and ticks still arriving are dropped; order updates still pass.
+     * Null-safe before {@link #initialize}, never throws.
      *
      * <p>{@code @PreDestroy} fires only when this object is a Spring bean; {@link KiteService} creates it with
      * {@code new}, so OAV2 calls {@link KiteService#disconnectWebSocket()} from a shutdown lifecycle instead
@@ -502,6 +524,7 @@ public class KiteWebSocket {
         KiteTicker ticker;
         tokenLock.lock();
         try {
+            closed = true;
             isConnected = false;
             ticker = tickerProvider;
         } finally {
