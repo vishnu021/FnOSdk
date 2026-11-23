@@ -208,6 +208,7 @@ never the shared API lock, and never block longer than that; they are meant for 
 | `getNetPositionQuantitiesQuick()` | `Optional<Map<String, Integer>>` | Trading symbol to net quantity. Empty Optional = failed. **Unused by OAV2** since R4 moved to per-leg order-book truth (a `Position` has no tag or order id) |
 | `forceWebSocketResubscribe()` | `void` | Re-subscribe the full known token set on the live socket (used on a stale feed) |
 | `rebuildWebSocket()` | `void` | Tear down and rebuild the ticker from the current session, then re-subscribe the full set (used on a lost feed). Skipped if `initialize` holds `rebuildLock`; the caller retries on its next cycle. **Returns within ~10 s** even if the server never answers the handshake (see below) |
+| `disconnectWebSocket()` | `void` | Stop the live feed for good, for application shutdown: marks the socket not connected, turns auto-reconnect off, then disconnects (which also cancels KiteTicker's non-daemon pong/reconnect timer). Null-safe before `initialize`, never throws. Call it **before** any tick consumer is torn down (see below) |
 
 The quick methods do not catch `RuntimeException` (for example before authentication); the caller must.
 `KiteWebSocket.initialize` takes `rebuildLock`, and the first connect after a rebuild logs `rebuild=true`. Every connect
@@ -237,6 +238,13 @@ clears `isConnected` (prod 02-11 and 16-11-2026: `WS_RESUBSCRIBE … (reconnect=
 or — when the current ticker's socket is open and no rebuild is pending — resync it, log
 `WS_CONNECTED_RESYNC: isConnected was false but the current socket is open …` and proceed. A really closed socket still
 logs `WS_RESUBSCRIBE: skipped, websocket not connected` and queues new tokens for the next `onConnected`.
+
+**Shutdown: stop the reader first (OAV2 A-16-01).** `KiteWebSocket.disconnect()` carries `@PreDestroy`, but `KiteService`
+creates the socket with `new`, so Spring never calls it: on OAV2's 15:35 stop the reader thread kept delivering ticks after
+the tick-file writer had shut down (20-11-2026: 212 `RejectedExecutionException` on `ReadingThread`, and no
+`Disconnecting...` line in kr.log). The application must call `KiteService.disconnectWebSocket()` itself, from a shutdown
+step that runs before its tick consumers close (OAV2: a `SmartLifecycle`, whose `stop()` runs before any `@PreDestroy`).
+The log line is `Disconnecting... (tickerPresent=<bool>)`.
 
 ### Instrument Utilities
 
