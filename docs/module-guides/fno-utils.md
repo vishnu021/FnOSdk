@@ -47,7 +47,7 @@ All methods static and thread-safe.
 
 ### TimeUtils
 
-All methods static and thread-safe. Default timezone: Asia/Kolkata (IST). Trading hours: 9:15 AM - 3:30 PM (index 0-375).
+All methods static and thread-safe. Default timezone: Asia/Kolkata (IST). Trading hours: 9:15 AM - 3:30 PM (bars 0-374). The clock table runs to 15:45 (index 0-390, `TIME_INDEX_LAST_MINUTE`) because F&O trades to 15:45 from 07-12-2026 ([Zerodha, CAS changes](https://zerodha.com/z-connect/general/changes-to-closing-auction-session-cas)).
 
 **`timeArray`** is now immutable (`Collections.unmodifiableList`).
 
@@ -76,7 +76,7 @@ All methods static and thread-safe. Default timezone: Asia/Kolkata (IST). Tradin
 | `currentTime()` | `Date` | Current system time (**@Deprecated** - use `TimeSource`) |
 | `getStringDate(Date)` | `String` | Date as "yyyy-MM-dd" (empty string if null) |
 | `getStringYear(Date)` | `String` | Year as format string (empty if null) |
-| `getIndexOfTimeStamp(Date)` | `int` | Minute index (0-375, -1 if outside hours) |
+| `getIndexOfTimeStamp(Date)` | `int` | Minute index (0-390 = 09:15-15:45, -1 outside) |
 | `getTimeByIndex(int)` | `String` | Time for minute index |
 | `getOpeningTime()` / `getClosingTime()` | `Date` | Today at 9:15 AM / 3:30 PM (**@Deprecated** - use `appendOpeningTimeToDate(date)` / `appendClosingTimeToDate(date)`) |
 | `appendOpeningTimeToDate(Date)` | `Date` | Set time to 9:15 AM |
@@ -151,7 +151,7 @@ Interface with trading constants. **Breaking change:** Exchange, instrument type
 - `CE`, `PE`, `FUT` -- use `InstrumentType.CE.getCode()` or `InstrumentType.FUT.matches(value)`
 - `EQUITY`, `NET`, `DAY` -- use `PositionType.EQUITY.getCode()` or `PositionType.NET.matches(value)`
 
-**Market Hours:** `MARKET_OPEN_HOUR` (9), `MARKET_OPEN_MINUTE` (15), `MARKET_CLOSE_HOUR` (15), `MARKET_CLOSE_MINUTE` (30), `TOTAL_TRADING_MINUTES` (375), `MARKET_OPEN_TIME`, `MARKET_CLOSE_TIME`, `DEFAULT_STRATEGY_START_TIME`, `DEFAULT_STRATEGY_END_TIME`
+**Market Hours:** `MARKET_OPEN_HOUR` (9), `MARKET_OPEN_MINUTE` (15), `MARKET_CLOSE_HOUR` (15), `MARKET_CLOSE_MINUTE` (30), `TOTAL_TRADING_MINUTES` (375 bars), `TIME_INDEX_LAST_MINUTE` (390 = 15:45, end of the clock table), `MARKET_OPEN_TIME`, `MARKET_CLOSE_TIME`, `DEFAULT_STRATEGY_START_TIME`, `DEFAULT_STRATEGY_END_TIME`
 
 **Index Names:** `NIFTY_50`, `NIFTY_BANK`, `NIFTY_FIN_SERVICE`, `NIFTY_MIDCAP_SELECT`, `BANKEX`, `SENSEX`
 
@@ -299,7 +299,7 @@ Abstraction for time injection (production, backtest, unit test).
 |--------|---------|-------------|
 | `now()` | `LocalDateTime` | Current time |
 | `todayDate()` | `Date` | Today's date |
-| `currentTimeStampIndex()` | `int` | Trading minute index (0-375) |
+| `currentTimeStampIndex()` | `int` | Minute index (0-390 = 09:15-15:45, -1 outside) |
 | `getTodaysDateString()` | `String` | Today as "yyyy-MM-dd" |
 | `getCurrentStringDateTime()` | `String` | Current as "yyyy-MM-dd HH:mm:ss" |
 
@@ -376,7 +376,7 @@ Automatically detects date changes and clears intraday candle and per-symbol fet
 
 **Date-boundary locking:** Uses a dedicated `ReentrantLock` (`dateChangeLock`) with double-checked locking to ensure exactly one thread clears caches on date rollover. Prevents the race where multiple virtual threads at market open (9:15) all see a stale date, enter the clear block, and one thread populates data that another immediately clears.
 
-**Per-symbol fetch locking:** Separate lock maps for intraday and historic data. `intradayFetchLocks` (`ConcurrentHashMap<String, ReentrantLock>`) guards intraday fetches — keyed by symbol, cleared on date change. `historicFetchLocks` (`ConcurrentHashMap<String, ReentrantLock>`) guards historic fetches — keyed by `date:symbol`, independent of date rollover (previous day data is immutable once complete). Both use `computeIfAbsent` for per-key `ReentrantLock` instances. When multiple virtual threads request the same uncached symbol, only the first thread fetches; others wait on the lock and then see the cached result via double-checked locking (`isDataAvailable()` for intraday, `isHistoricDataComplete()` for historic). Historic completeness is checked via `size() >= TOTAL_TRADING_MINUTES`. `ReentrantLock` replaces `synchronized` to avoid pinning virtual threads to carrier threads.
+**Per-symbol fetch locking:** Separate lock maps for intraday and historic data. `intradayFetchLocks` (`ConcurrentHashMap<String, ReentrantLock>`) guards intraday fetches — keyed by symbol, cleared on date change. `historicFetchLocks` (`ConcurrentHashMap<String, ReentrantLock>`) guards historic fetches — keyed by `date:symbol`, independent of date rollover (previous day data is immutable once complete). Both use `computeIfAbsent` for per-key `ReentrantLock` instances. When multiple virtual threads request the same uncached symbol, only the first thread fetches; others wait on the lock and then see the cached result via double-checked locking (`isDataAvailable()` for intraday, which caps the current minute at the session's 375 bars so the 15:29 bar is current after the close, `isHistoricDataComplete()` for historic). Historic completeness is checked via `size() >= TOTAL_TRADING_MINUTES`. `ReentrantLock` replaces `synchronized` to avoid pinning virtual threads to carrier threads.
 
 ### CandlestickDataProvider Interface
 
