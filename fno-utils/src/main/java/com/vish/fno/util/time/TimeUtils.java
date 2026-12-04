@@ -30,7 +30,7 @@ import static com.vish.fno.util.FnoConstants.MARKET_OPEN_HOUR;
 import static com.vish.fno.util.FnoConstants.MARKET_OPEN_MINUTE;
 import static com.vish.fno.util.FnoConstants.MINUTES_IN_HOUR;
 import static com.vish.fno.util.FnoConstants.TIME_FORMAT;
-import static com.vish.fno.util.FnoConstants.TOTAL_TRADING_MINUTES;
+import static com.vish.fno.util.FnoConstants.TIME_INDEX_LAST_MINUTE;
 import static com.vish.fno.util.FnoConstants.YEAR_FORMAT;
 
 @Slf4j
@@ -64,7 +64,7 @@ public final class TimeUtils {
         List<String> tempList = new ArrayList<>();
         int hour = MARKET_OPEN_HOUR;
         int minute = MARKET_OPEN_MINUTE;
-        for (int i = 0; i <= TOTAL_TRADING_MINUTES; i++) {
+        for (int i = 0; i <= TIME_INDEX_LAST_MINUTE; i++) {
             tempList.add(toTimeValue(hour) + ":" + toTimeValue(minute));
             minute++;
             if (minute == MINUTES_IN_HOUR) {

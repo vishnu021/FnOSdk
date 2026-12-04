@@ -179,7 +179,9 @@ public class CandleStoreImpl implements CandleStore {
             TimeUtils.getDateTimeForZonedDateString(latestCandle.time()).map(dateTime -> {
                 int latestIndexOfTime = TimeUtils.getIndexOfTimeStamp(dateTime);
                 int currentIndexOfTime = timeSource.currentTimeStampIndex();
-                return latestIndexOfTime == currentIndexOfTime - 1;
+                // After 15:30 the clock runs on (to 15:45) but the newest bar stays 15:29: cap at the session's bars,
+                // or every call from 15:31 would refetch the whole day.
+                return latestIndexOfTime == Math.min(currentIndexOfTime, TOTAL_TRADING_MINUTES) - 1;
             })
         ).orElse(false);
     }

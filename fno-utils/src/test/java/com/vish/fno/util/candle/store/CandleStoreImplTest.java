@@ -236,6 +236,24 @@ class CandleStoreImplTest {
         verify(dataProvider, times(1)).getEntireDayHistoryData("2026-04-01", "NIFTY 50");
     }
 
+    @Test
+    void updateAndGetMinuteData_lastSessionBarIsCurrentAfterClose() {
+        // 15:35 (index 380): the newest bar of the day is 15:29 (index 374); it must not refetch on every call.
+        when(timeSource.getTodaysDateString()).thenReturn("2026-12-07");
+        when(timeSource.currentTimeStampIndex()).thenReturn(380);
+
+        Candle lastBar = new Candle("2026-12-07T15:29:00+0530", 100.0, 101.0, 99.0, 100.5, 1000L, 500L);
+        SymbolData symbolData = createSymbolData("2026-12-07", "NIFTY 50", List.of(lastBar));
+        when(dataProvider.getEntireDayHistoryData("2026-12-07", "NIFTY 50"))
+                .thenReturn(Optional.of(symbolData));
+
+        candleStore.updateAndGetMinuteData("NIFTY 50");
+        candleStore.updateAndGetMinuteData("NIFTY 50");
+        candleStore.updateAndGetMinuteData("NIFTY 50");
+
+        verify(dataProvider, times(1)).getEntireDayHistoryData("2026-12-07", "NIFTY 50");
+    }
+
     // ── Helpers ───────────────────────────────────────────────────────────────
 
     private static List<Candle> createCandles(int count) {

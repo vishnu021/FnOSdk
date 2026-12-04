@@ -12,6 +12,14 @@ public interface FnoConstants {
     int MARKET_CLOSE_HOUR = 15;
     int MARKET_CLOSE_MINUTE = 30;
     int TOTAL_TRADING_MINUTES = 375;  // 6 hours 15 minutes (from 9:15 to 15:30)
+    /**
+     * Last minute index of the clock table (TimeUtils): 390 = 15:45. From 07-12-2026 (closing-auction change) F&amp;O
+     * trades to 15:45, so minutes 15:31-15:45 get a real index instead of -1; later minutes stay -1. The session
+     * still has {@link #TOTAL_TRADING_MINUTES} one-minute bars (09:15-15:29).
+     * Source: <a href="https://zerodha.com/z-connect/general/changes-to-closing-auction-session-cas">Zerodha,
+     * Changes to closing auction session (CAS), 02-12-2026</a>.
+     */
+    int TIME_INDEX_LAST_MINUTE = 390;
     int MINUTES_IN_HOUR = 60;
 
     /** Market opens at 9:15 — first candle starts forming */

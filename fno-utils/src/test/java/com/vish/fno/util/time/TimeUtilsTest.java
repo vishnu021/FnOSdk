@@ -61,14 +61,29 @@ class TimeUtilsTest {
 
     @Test
     public void test_get_index_of_time_after_market_hour() {
-        //Arrange
+        // From 07-12-2026 F&O trades to 15:45: the clock keeps counting past 15:30, to 15:45.
+        assertEquals(376, indexAt(15, 31));
+        assertEquals(390, indexAt(15, 45));
+    }
+
+    @Test
+    public void test_get_index_of_time_after_clock_table_end() {
+        assertEquals(-1, indexAt(15, 46));
+        assertEquals(-1, indexAt(15, 50));
+        assertEquals(-1, indexAt(16, 0));
+    }
+
+    @Test
+    public void test_time_by_index_round_trips_past_close() {
+        assertEquals("15:29", TimeUtils.getTimeByIndex(374));
+        assertEquals("15:45", TimeUtils.getTimeByIndex(390));
+        assertThrows(IndexOutOfBoundsException.class, () -> TimeUtils.getTimeByIndex(391));
+    }
+
+    private static int indexAt(int hour, int minute) {
         Calendar calendar = Calendar.getInstance();
-        calendar.set(2023, Calendar.DECEMBER, 28, 15, 31, 0);
-        Date timestamp = calendar.getTime();
-        //Act
-        int index = TimeUtils.getIndexOfTimeStamp(timestamp);
-        //Assert
-        assertEquals(index, -1);
+        calendar.set(2023, Calendar.DECEMBER, 28, hour, minute, 0);
+        return TimeUtils.getIndexOfTimeStamp(calendar.getTime());
     }
 
     @Test
