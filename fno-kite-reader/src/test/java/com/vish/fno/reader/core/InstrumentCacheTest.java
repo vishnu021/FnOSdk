@@ -1005,10 +1005,10 @@ class InstrumentCacheTest {
             Map<String, String> filtered = instrumentCache.getFilteredSymbols();
             int mapSize = instrumentCache.getInstrumentMapSize();
 
-            // 7070 instruments, but 3 have duplicate tradingsymbols (NSE/BSE equity share names)
-            // that get deduplicated by the merge function, leaving 7067 unique entries
+            // 7070 instruments, 3 of them NSE/BSE pairs sharing a tradingsymbol (HDFCBANK, RELIANCE, SBIN):
+            // 7067 unique tradingsymbols, but every token keeps its plain symbol, so 7070 token mappings
             assertEquals(7067, filtered.size(), "Filtered symbols map should have 7067 unique tradingsymbol entries");
-            assertEquals(7067, mapSize, "Instrument map should have 7067 unique token-to-symbol mappings");
+            assertEquals(7070, mapSize, "Every token, both listings of a pair included, maps to its plain symbol");
         }
     }
 
@@ -1175,5 +1175,56 @@ class InstrumentCacheTest {
                     istDate(2026, Calendar.JANUARY, 5)).isEmpty());
             assertTrue(instrumentCache.daysToExpiryForIndex("NIFTY 50", null).isEmpty());
         }
+    }
+
+    @Test
+    void plainStockSymbolResolvesToNseWhenBothExchangesListIt() {
+        try (MockedStatic<InstrumentFileUtils> mockedStatic = Mockito.mockStatic(InstrumentFileUtils.class)) {
+            mockedStatic.when(() -> InstrumentFileUtils.saveInstrumentCache(any())).thenAnswer(invocationOnMock -> null);
+            mockedStatic.when(() -> InstrumentFileUtils.saveFilteredInstrumentCache(any())).thenAnswer(invocationOnMock -> null);
+            InstrumentCache instrumentCache = createInstrumentCache();
+
+            // Kite's dump lists BSE before NSE; HDFCBANK is NSE 341249 and BSE 128046084
+            assertEquals(Optional.of(341249L), instrumentCache.getInstrument("HDFCBANK"));
+            assertEquals("NSE", instrumentCache.getExchangeForSymbol("HDFCBANK"));
+            assertEquals(Optional.of(738561L), instrumentCache.getInstrument("RELIANCE"));
+        }
+    }
+
+    @Test
+    void bseTwinStaysReachableUnderExplicitKeyAndKeepsPlainTickSymbol() {
+        try (MockedStatic<InstrumentFileUtils> mockedStatic = Mockito.mockStatic(InstrumentFileUtils.class)) {
+            mockedStatic.when(() -> InstrumentFileUtils.saveInstrumentCache(any())).thenAnswer(invocationOnMock -> null);
+            mockedStatic.when(() -> InstrumentFileUtils.saveFilteredInstrumentCache(any())).thenAnswer(invocationOnMock -> null);
+            InstrumentCache instrumentCache = createInstrumentCache();
+
+            assertEquals(Optional.of(128046084L), instrumentCache.getInstrument("BSE:HDFCBANK"));
+            assertEquals(Optional.of(128046084L), instrumentCache.getInstrument("bse:hdfcbank"));
+            assertEquals("BSE", instrumentCache.getExchangeForSymbol("BSE:HDFCBANK"));
+            // Tick files are named from the token's symbol: both listings stay plain HDFCBANK
+            assertEquals("HDFCBANK", instrumentCache.getSymbol(128046084L));
+            assertEquals("HDFCBANK", instrumentCache.getSymbol(341249L));
+        }
+    }
+
+    @Test
+    void indicesAndBseOnlySymbolsAreUnchanged() {
+        try (MockedStatic<InstrumentFileUtils> mockedStatic = Mockito.mockStatic(InstrumentFileUtils.class)) {
+            mockedStatic.when(() -> InstrumentFileUtils.saveInstrumentCache(any())).thenAnswer(invocationOnMock -> null);
+            mockedStatic.when(() -> InstrumentFileUtils.saveFilteredInstrumentCache(any())).thenAnswer(invocationOnMock -> null);
+            InstrumentCache instrumentCache = createInstrumentCache();
+
+            assertEquals(Optional.of(265L), instrumentCache.getInstrument("SENSEX"));
+            assertEquals(Optional.of(274441L), instrumentCache.getInstrument("BANKEX"));
+            assertEquals("SENSEX", instrumentCache.getSymbol(265L));
+        }
+    }
+
+    @Test
+    void withoutExchangePrefixStripsOnlyTheBseKey() {
+        assertEquals("HDFCBANK", InstrumentCache.withoutExchangePrefix("BSE:HDFCBANK"));
+        assertEquals("HDFCBANK", InstrumentCache.withoutExchangePrefix("bse:HDFCBANK"));
+        assertEquals("NIFTY 50", InstrumentCache.withoutExchangePrefix("NIFTY 50"));
+        assertEquals("SENSEX", InstrumentCache.withoutExchangePrefix("SENSEX"));
     }
 }

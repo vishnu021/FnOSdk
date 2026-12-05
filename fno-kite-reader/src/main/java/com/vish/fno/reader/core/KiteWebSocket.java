@@ -449,7 +449,8 @@ public class KiteWebSocket {
         ArrayList<String> allSymbols = new ArrayList<>();
         if (addFutures) {
             for (String symbol : symbols) {
-                Optional<String> futureTradingSymbol = OptionPriceUtils.getNextExpiryFutureSymbol(symbol, instrumentCache.getInstruments());
+                Optional<String> futureTradingSymbol = OptionPriceUtils.getNextExpiryFutureSymbol(
+                        InstrumentCache.withoutExchangePrefix(symbol), instrumentCache.getInstruments());
                 futureTradingSymbol.ifPresent(allSymbols::add);
             }
         }

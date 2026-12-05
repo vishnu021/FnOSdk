@@ -41,6 +41,11 @@ import static com.vish.fno.util.time.TimeUtils.isSameDay;
 @Slf4j
 @SuppressWarnings("PMD.AvoidThrowingRawExceptionTypes")
 class InstrumentCache {
+    /**
+     * Explicit key for the BSE listing of a cash stock that NSE also lists ("BSE:HDFCBANK").
+     * A plain symbol resolves to NSE when both exchanges list it.
+     */
+    static final String BSE_KEY_PREFIX = Exchange.BSE.getCode() + ":";
 
     private final KiteSession session;
     private final Set<String> nifty100Symbols;
@@ -147,7 +152,7 @@ class InstrumentCache {
 
         List<Instrument> filtered = filterInstruments(allInstruments);
         Map<String, SymbolInfo> symbolInfoMap = buildSymbolInfoMap(filtered);
-        Map<Long, String> tokenToSymbolMap = buildTokenToSymbolMap(symbolInfoMap);
+        Map<Long, String> tokenToSymbolMap = buildTokenToSymbolMap(filtered);
 
         // Extract Map<String, Long> for file cache (preserves existing cache file format)
         Map<String, Long> symbolTokenMap = symbolInfoMap.entrySet().stream()
@@ -425,18 +430,51 @@ class InstrumentCache {
                 || (Exchange.BFO.matches(i.getExchange()) && i.expiry != null);
     }
 
-    private Map<String, SymbolInfo> buildSymbolInfoMap(List<Instrument> filtered) {
-        return filtered.stream()
+    /**
+     * Symbol to token. Kite's dump lists BSE before NSE, so a first-wins merge resolved a cash stock
+     * listed on both (HDFCBANK) to BSE (defect D9). NSE now wins that pair, and every BSE listing is
+     * also kept under {@code BSE:<symbol>}. Any other collision keeps the first, as before.
+     */
+    static Map<String, SymbolInfo> buildSymbolInfoMap(List<Instrument> filtered) {
+        Map<String, SymbolInfo> map = filtered.stream()
                 .collect(Collectors.toMap(
                         i -> i.getTradingsymbol().toUpperCase(Locale.ENGLISH),
                         i -> new SymbolInfo(i.getInstrument_token(), i.getExchange()),
-                        (existing, replacement) -> existing,
+                        InstrumentCache::preferNse,
                         TreeMap::new));
+        filtered.stream()
+                .filter(i -> Exchange.BSE.matches(i.getExchange()))
+                .forEach(i -> map.putIfAbsent(BSE_KEY_PREFIX + i.getTradingsymbol().toUpperCase(Locale.ENGLISH),
+                        new SymbolInfo(i.getInstrument_token(), i.getExchange())));
+        return map;
     }
 
-    private Map<Long, String> buildTokenToSymbolMap(Map<String, SymbolInfo> symbolInfoMap) {
-        return symbolInfoMap.entrySet().stream()
-                .collect(Collectors.toMap(e -> e.getValue().token(), Map.Entry::getKey));
+    private static SymbolInfo preferNse(SymbolInfo existing, SymbolInfo replacement) {
+        boolean nseOverBse = Exchange.BSE.matches(existing.exchange()) && Exchange.NSE.matches(replacement.exchange());
+        return nseOverBse ? replacement : existing;
+    }
+
+    /**
+     * Token to plain trading symbol. Both listings of a stock map to the plain symbol, so a subscribed
+     * BSE token still writes {@code HDFCBANK.txt} and reaches strategies as {@code HDFCBANK}.
+     */
+    private static Map<Long, String> buildTokenToSymbolMap(List<Instrument> filtered) {
+        return filtered.stream()
+                .collect(Collectors.toMap(
+                        Instrument::getInstrument_token,
+                        i -> i.getTradingsymbol().toUpperCase(Locale.ENGLISH),
+                        (existing, replacement) -> existing));
+    }
+
+    /**
+     * The trading symbol without an explicit exchange key: {@code BSE:HDFCBANK} gives {@code HDFCBANK}.
+     * Used where a symbol is turned into a derived name, such as its next-expiry future.
+     */
+    static String withoutExchangePrefix(String symbol) {
+        if (symbol != null && symbol.regionMatches(true, 0, BSE_KEY_PREFIX, 0, BSE_KEY_PREFIX.length())) {
+            return symbol.substring(BSE_KEY_PREFIX.length());
+        }
+        return symbol;
     }
 
     private void logExpiryDates(List<Instrument> filtered) {
