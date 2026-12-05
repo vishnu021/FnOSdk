@@ -364,7 +364,8 @@ All cached data is held in an immutable `CacheData` record, assigned atomically 
 
 - `filteredInstruments` -- `List<Instrument>` of NSE/NFO/BSE/BFO instruments in the tracking list
 - `symbolInfoMap` -- `Map<String, SymbolInfo>` tradingSymbol (uppercased) to `SymbolInfo(long token, String exchange)` -- merges the former `symbolMap` and `exchangeMap` into a single lookup
-- `tokenToSymbolMap` -- `Map<Long, String>` reverse lookup (token to symbol)
+- `symbolInfoMap` collisions (OAV2 TRADE-71, 05-12-2026): Kite's dump lists BSE before NSE, so a cash stock listed on both (`HDFCBANK`) used to resolve to BSE. NSE now wins a plain symbol over BSE; any other collision keeps the first. Every BSE listing is also keyed `BSE:<symbol>` (`BSE_KEY_PREFIX`); `withoutExchangePrefix()` strips it, and `KiteWebSocket` uses it before deriving a stock's next-expiry future.
+- `tokenToSymbolMap` -- `Map<Long, String>` reverse lookup (token to plain tradingsymbol), built from the instruments: both listings of a dual-listed stock map to the plain symbol, so a subscribed BSE token still writes `HDFCBANK.txt`
 
 The `nifty100Symbols` field is now `Set<String>` (stored as `HashSet`) for O(1) `contains()` in `isInTheTrackingList()`.
 
