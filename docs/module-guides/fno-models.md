@@ -93,6 +93,9 @@ Determines exit strategy behavior for an order.
 | `STEPPED_LATE_67` | Conservative stepped: single SL revision at 67% of target + 5pt buffer. For retest-pattern strategies |
 | `STEPPED_7` | Stepped SL with 7pt breakeven buffer — revises SL to entry+7pts when first intermediate target (33%) is crossed. Best for momentum strategies: full target on winners, entry+7 protection on partial successes |
 | `STEPPED_PROPORTIONAL` | Stepped SL with proportional buffer: buffer = 20% of target distance (min 3pt). Scales with trade size — works for both small and large targets |
+| `BREAKEVEN_EXIT`, `BREAKEVEN_EXIT_5` | Exit at entry + 3 / 5 pts when the breakeven trigger fires (no trailing) |
+| `TARGET_RUNNER` (1.1) | No partial sell; at the target the stop moves to a floor `target − floorGapR·R`, then trails `trailGapR·R` behind the high-water mark (`TargetRunnerStopLoss`) |
+| `PARTIAL_TARGET_RUNNER` (1.1) | Sells the PARTIAL_REVISING lot split at the target, then trails the runner like `TARGET_RUNNER` (`PartialTargetRunnerStopLoss`, ADR 0100). FIXED at 1–2 lots |
 
 Used by fno-strategy-utils to dispatch to the correct `TargetAndStopLossStrategy` implementation.
 
