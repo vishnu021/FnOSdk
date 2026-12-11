@@ -23,7 +23,7 @@
 
 	<groupId>com.vish.fno</groupId>
 	<artifactId>FnOSdk</artifactId>
-	<version>1.0.0-SNAPSHOT</version>
+	<version>1.1.0-SNAPSHOT</version>
 	<name>FnOSdk</name>
 	<description>SDK for F&amp;O trading and simulation on National Stock Exchange - India</description>
 

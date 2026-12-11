@@ -16,7 +16,7 @@ Default is `stable` unless otherwise noted.
 
 ## Versioning
 
-Current SDK version: **`1.0.0-SNAPSHOT`** (declared in root `pom.xml`).
+Current SDK version: **`1.1.0-SNAPSHOT`** (declared in root `pom.xml`; 1.0 → 1.1 on 11-12-2026, ADR 0100).
 When the version changes, re-verify every `@since` entry below.
 
 ## Public surface — best-effort inventory (2026-04-20)
@@ -82,6 +82,9 @@ When the version changes, re-verify every `@since` entry below.
 | `cpr.CPRUtils` | 1.0 | stable | CPR-level calculations |
 | `pcr.PCRUtils` | 1.0 | stable | PCR-signal utilities |
 | `orderflow.TargetAndStopLossStrategy` (and subclasses) | 1.0 | stable | TP/SL policies |
+| `orderflow.TargetAndStopLossStrategy#onOrderClosed` (default no-op) | 1.1 | stable | Executor calls it on every close so a policy can drop per-order state (ADR 0100) |
+| `orderflow.PartialTargetRunnerStopLoss` | 1.1 | experimental | Partial sell at target + floor/trail runner (ADR 0100) |
+| `order.StopLossType.TARGET_RUNNER`, `PARTIAL_TARGET_RUNNER` | 1.1 | experimental | Dispatch keys for the two runner exits |
 | `trend.*`, `priceaction.*` | 1.0 | stable | Pre-built strategy helpers |
 
 ### fno-phase-analyzer (`com.vish.fno.phase.*`)

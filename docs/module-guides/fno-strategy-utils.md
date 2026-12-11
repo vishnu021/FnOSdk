@@ -22,7 +22,7 @@ Advanced strategy utilities: Heikin-Ashi trend analysis, price action detection,
 | `com.vish.fno.strategy` | HATrendUtils, Point2D, PointType |
 | `com.vish.fno.strategy.util` | CPRUtils |
 | `com.vish.fno.strategy.priceaction` | DataAnalyser, Point, ChartPoint, Vector2, Line |
-| `com.vish.fno.strategy.orderflow` | TargetAndStopLossStrategy, PartialRevisingStopLoss, DualTargetRevisingStoplossStrategy, BreakevenTrailingStopLossStrategy, SteppedStopLossStrategy, TargetRunnerStopLoss, OrderManagerUtils |
+| `com.vish.fno.strategy.orderflow` | TargetAndStopLossStrategy, PartialRevisingStopLoss, DualTargetRevisingStoplossStrategy, BreakevenTrailingStopLossStrategy, SteppedStopLossStrategy, TargetRunnerStopLoss, PartialTargetRunnerStopLoss, OrderManagerUtils |
 
 ---
 
@@ -168,7 +168,11 @@ PartialRevisingStopLoss strategy = new PartialRevisingStopLoss(candleStore);
 
 **Stop Loss Revision:** Call orders trail to HA low, Put orders trail to HA high. Uses `ActiveOrder.isCallOrder()` directly (no pattern matching needed -- each subclass implements `isCallOrder()`).
 
-**SL Revision Throttling:** Tracks HA candle count per order via `lastRevisionCandleCount` (`ConcurrentHashMap<String, Integer>`). Key is `tradingSymbol + "-" + entryTimeStamp`. Only revises stop-loss when a new HA candle has formed (candle count changed), preventing redundant per-tick revision within the same candle. Null/empty guards on candle lists return early without revision.
+**SL Revision Throttling:** Tracks HA candle count per order via `lastRevisionCandleCount` (`ConcurrentHashMap<String, Integer>`). Key is `tradingSymbol + "-" + requestDate millis + "-" + entryTimeStamp` (1.1: the date was added because `entryTimeStamp` is a per-day minute ordinal, so the same contract at the same minute on another day collided). Only revises stop-loss when a new HA candle has formed (candle count changed), preventing redundant per-tick revision within the same candle. Null/empty guards on candle lists return early without revision. The entry is released when the policy itself returns a full exit and in `onOrderClosed` (1.1), which the executor calls for every close.
+
+**Units:** candles come from `orderRequest.getIndex()` — the index for index/tick orders (stop in points) and the option's own symbol for option-based orders (stop in premium), so both pairs are like for like (pinned by a test).
+
+**Lot split** lives in the package-private `LotSplit` (1.1), shared with `PartialTargetRunnerStopLoss`.
 
 ### DualTargetRevisingStoplossStrategy
 
@@ -354,6 +358,23 @@ public TargetRunnerStopLoss(double floorGapR, double trailGapR)  // precondition
 - **Degenerate geometry** (zero/negative risk leg, target on the wrong side of the fill, or a floor that would not improve on the original stop): both methods degrade to `FixedTargetAndStopLossStrategy` behaviour, logged at WARN.
 - **Stateless:** two final doubles, no map, no key, no cleanup — the trail's high-water mark lives in `order.stopLoss` itself via the ratchet-only setter, so one instance is safely shared across strategies, indices, and simulated days. Behaviour is identical at every lot count (no partial sells — exactly one buy and one sell).
 - **Multi-target caveat:** anchors on `Target.first()`; not designed for multi-target requests (`advanceTarget()` is never called).
+- **Dispatch (1.1):** `StopLossType.TARGET_RUNNER`. The floor/trail arithmetic is in the package-private `RunnerGeometry` record, shared with `PartialTargetRunnerStopLoss`.
+
+### PartialTargetRunnerStopLoss (1.1, ADR 0100)
+
+Extends `AbstractTargetAndStopLossStrategy`; dispatched from `StopLossType.PARTIAL_TARGET_RUNNER`. At the target it sells the `PartialRevisingStopLoss` lot split (3→2, 4–5→3, 6–7→4, else 2/3) and trails the runner like `TargetRunnerStopLoss`.
+
+```java
+public PartialTargetRunnerStopLoss()                                    // 0.50R floor, 0.75R trail
+public PartialTargetRunnerStopLoss(double floorGapR, double trailGapR)
+```
+
+- **Below the target:** no `setStopLoss`, no state; stop hit sells everything as `STOP_LOSS_HIT`. Identical to FIXED / PARTIAL_REVISING.
+- **1–2 lots or degenerate geometry:** full exit at the target as FIXED (the split sells everything); use `TARGET_RUNNER` for a 1-lot runner.
+- **First crossing:** stop to the floor `target − floorGapR·R`, trail on the same tick, sell `lotsToSell` lots as `TARGET_HIT`.
+- **Runner:** every tick `setStopLoss(max(floor, ltp − trailGapR·R))` (CE; mirrored for PE). The trail passes the floor once LTP is beyond `target + (trailGapR − floorGapR)·R`.
+- **Runner exit:** `TARGET_HIT` when the stop is beyond the fill, else `STOP_LOSS_HIT`.
+- **Stateless:** "armed" is derived from the order's stop against the floor; the high-water mark lives in the order's ratchet-only stop.
 
 ### OrderManagerUtils
 
@@ -387,7 +408,7 @@ OrderSellDetailModel exit = OrderManagerUtils.isExitCondition(strategy, ltp, tim
 | TrailingMultiTargetStopLossStrategy | ✅ | `trailingExtremes` uses `ConcurrentHashMap` with atomic `merge()` |
 | BreakevenTrailingStopLossStrategy | ✅ | `breakevenAchieved` and `trailingExtremes` use `ConcurrentHashMap` |
 | SteppedStopLossStrategy | ✅ | `stepStates` uses `ConcurrentHashMap` with `computeIfAbsent()` |
-| TargetRunnerStopLoss | ✅ | Two final doubles, no mutable field of any kind; trail state lives on the order itself |
+| TargetRunnerStopLoss, PartialTargetRunnerStopLoss | ✅ | Two final doubles, no mutable field of any kind; trail state lives on the order itself |
 | Point2D, Line | No | Mutable |
 | PartialRevisingStopLoss | Partial | `lastRevisionCandleCount` uses ConcurrentHashMap; modifies order state via CandleStore |
 
