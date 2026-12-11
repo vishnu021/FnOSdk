@@ -35,5 +35,15 @@ public enum StopLossType {
     /** Exits at entry+3pts when trigger fires (no trailing). Companion to BREAKEVEN_TRAILING for testing whether locking in trigger-level profit beats trailing for choppy regimes. */
     BREAKEVEN_EXIT,
     /** Same as BREAKEVEN_EXIT with 5pt buffer (matches BREAKEVEN_TRAILING_5 pre-trigger geometry). */
-    BREAKEVEN_EXIT_5
+    BREAKEVEN_EXIT_5,
+    /**
+     * No partial sell; at the target the stop moves to a floor at target − floorGapR·R, then trails
+     * trailGapR·R behind the high-water mark (TargetRunnerStopLoss). Lot-count independent. @since 1.1
+     */
+    TARGET_RUNNER,
+    /**
+     * At the target sells the PARTIAL_REVISING lot split (3→2, 4–5→3, 6–7→4, else 2/3), then trails the
+     * runner like TARGET_RUNNER (PartialTargetRunnerStopLoss, ADR 0100). FIXED at 1–2 lots. @since 1.1
+     */
+    PARTIAL_TARGET_RUNNER
 }

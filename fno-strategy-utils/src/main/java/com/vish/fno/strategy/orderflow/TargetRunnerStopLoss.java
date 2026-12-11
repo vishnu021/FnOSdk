@@ -112,7 +112,7 @@ import lombok.extern.slf4j.Slf4j;
  *   <li><b>"Armed" is derived, not stored</b> — armed iff the stop has reached the floor. Unambiguous
  *       because {@code origSl} sits 1R on the losing side of entry while {@code floor} sits roughly 1.9R
  *       on the winning side at the registered default — a separation of nearly 3R, so the two states
- *       cannot be confused by rounding. {@link #isDegenerateGeometry} additionally refuses to arm at all
+ *       cannot be confused by rounding. {@link RunnerGeometry#degenerate()} additionally refuses to arm at all
  *       unless the floor strictly improves on {@code origSl}, so the derivation can never be ambiguous
  *       even for a geometry this class was not designed for.</li>
  * </ol>
@@ -226,16 +226,6 @@ public class TargetRunnerStopLoss extends AbstractTargetAndStopLossStrategy {
      */
     private static final double DEFAULT_TRAIL_GAP_R = 0.50;
 
-    /**
-     * Floating-point tolerance for the "has the stop reached the floor" equality test. This is a
-     * comparison tolerance, not a trading threshold: the floor is recomputed each tick from values that
-     * never change ({@code target}, {@code entry}, {@code origSl}), so the comparison is exact by
-     * construction and this only guards against a compiler reassociating the arithmetic. It is ~280 ulps
-     * at a NIFTY index level of 24,000 and four orders of magnitude below the Rs 0.05 tick size, so it
-     * cannot alias a real price difference.
-     */
-    private static final double ARMED_TOLERANCE = 1e-9;
-
     /** Gap below (CE) / above (PE) the target, in R-multiples, at which the profit floor is planted. */
     private final double floorGapR;
 
@@ -253,7 +243,7 @@ public class TargetRunnerStopLoss extends AbstractTargetAndStopLossStrategy {
      * <p>Precondition: {@code 0 < floorGapR <= 1.0}. Above 1.0 the floor can fall on the wrong side of
      * the original stop for a tight-target request, in which case the arming write would be rejected by
      * the ratchet and the position would never take profit. That case is detected and degraded to FIXED
-     * by {@link #isDegenerateGeometry}, so it is safe, but it is not a useful configuration.
+     * by {@link RunnerGeometry#degenerate()}, so it is safe, but it is not a useful configuration.
      *
      * @param floorGapR gap below (CE) / above (PE) the target, in R-multiples, at which the floor is planted
      * @param trailGapR gap behind the running high-water mark, in R-multiples, at which the trail follows
@@ -265,39 +255,29 @@ public class TargetRunnerStopLoss extends AbstractTargetAndStopLossStrategy {
 
     @Override
     public OrderSellDetailModel isTargetAchieved(ActiveOrder order, double ltp) {
-        final double entry = order.getBuyPrice();
-        final double origSl = order.getOrderRequest().getStopLoss();
-        final double riskR = Math.abs(entry - origSl);
-        final double target = order.getOrderRequest().getTarget().first();
-        final double sign = order.isCallOrder() ? 1.0 : -1.0;
-        final double profitFloor = target - sign * floorGapR * riskR;
-
-        if (isDegenerateGeometry(riskR, sign, entry, origSl, target, profitFloor)) {
+        final RunnerGeometry g = RunnerGeometry.of(order, floorGapR);
+        if (g.degenerate()) {
             return fixedTargetFallback(order, ltp);
         }
 
-        final boolean armed = sign * (order.getStopLoss() - profitFloor) >= -ARMED_TOLERANCE;
-
-        if (!armed) {
+        if (!g.armed(order.getStopLoss())) {
             if (!checkTargetAchieved(order, ltp)) {
                 // Pre-target: no setStopLoss, no state, no allocation beyond the record. FIXED-identical.
                 return new OrderSellDetailModel(false);
             }
             // Arm: plant the floor instead of selling. Always accepted by the ratchet — origSl is 1R on
             // the losing side of entry while the floor is (targetDistance - floorGapR * R) on the
-            // winning side, and isDegenerateGeometry has already refused any request where that is not
+            // winning side, and degenerate() has already refused any request where that is not
             // strictly true.
-            order.setStopLoss(profitFloor);
+            order.setStopLoss(g.floor());
             log.info("TARGET_RUNNER: target {} crossed at ltp {}, floor planted at {} (entry={}, R={}, floorGapR={}), order: {}",
-                    target, ltp, profitFloor, entry, riskR, floorGapR, order);
+                    g.target(), ltp, g.floor(), g.entry(), g.riskR(), floorGapR, order);
             // fall through and trail on this same tick
         }
 
-        // High-water-mark trail. Derived from ltp only — never from order.getStopLoss() — so it cannot
-        // converge geometrically onto the extreme. The ratchet-only setter discards any non-improving
-        // write, which is what turns a per-tick candidate into max(ltp_i) - trailGapR * R.
-        final double candidate = ltp - sign * trailGapR * riskR;
-        order.setStopLoss(sign > 0 ? Math.max(profitFloor, candidate) : Math.min(profitFloor, candidate));
+        // High-water-mark trail (RunnerGeometry.trailedStop): the ratchet-only setter discards any
+        // non-improving write, which turns a per-tick candidate into max(ltp_i) - trailGapR * R.
+        order.setStopLoss(g.trailedStop(ltp, trailGapR));
 
         // Never sells at target — the position is now a runner.
         return new OrderSellDetailModel(false);
@@ -309,49 +289,26 @@ public class TargetRunnerStopLoss extends AbstractTargetAndStopLossStrategy {
             return new OrderSellDetailModel(false);
         }
 
-        final double entry = order.getBuyPrice();
-        final double origSl = order.getOrderRequest().getStopLoss();
-        final double riskR = Math.abs(entry - origSl);
-        final double target = order.getOrderRequest().getTarget().first();
-        final double sign = order.isCallOrder() ? 1.0 : -1.0;
-        final double profitFloor = target - sign * floorGapR * riskR;
-
-        if (isDegenerateGeometry(riskR, sign, entry, origSl, target, profitFloor)) {
+        final RunnerGeometry g = RunnerGeometry.of(order, floorGapR);
+        if (g.degenerate()) {
             return super.isStopLossHit(order, ltp);
         }
 
         final int remaining = order.getBuyQuantity() - order.getSoldQuantity();
-        final boolean inProfit = sign * (order.getStopLoss() - entry) > 0.0;
 
-        if (inProfit) {
+        if (g.inProfit(order.getStopLoss())) {
             // The stop only ever moves beyond entry after the target was crossed, so this is a
             // profitable ratchet exit. Emitting TARGET_HIT keeps StrategyContext.recordStopLoss — and
             // therefore the ADR-0054 lossStreakBreaker / sameStrikeCooldown rails — from being fed a
             // false loss event.
             log.info("TARGET_RUNNER: runner stop hit IN PROFIT at ltp {} (stop={}, entry={}, floor={}), selling {} as TARGET_HIT, order: {}",
-                    ltp, order.getStopLoss(), entry, profitFloor, remaining, order);
+                    ltp, order.getStopLoss(), g.entry(), g.floor(), remaining, order);
             return new OrderSellDetailModel(true, remaining, OrderSellReason.TARGET_HIT, order);
         }
 
         log.info("TARGET_RUNNER: stop hit below entry at ltp {} (stop={}, entry={}), selling {} as STOP_LOSS_HIT, order: {}",
-                ltp, order.getStopLoss(), entry, remaining, order);
+                ltp, order.getStopLoss(), g.entry(), remaining, order);
         return new OrderSellDetailModel(true, remaining, OrderSellReason.STOP_LOSS_HIT, order);
-    }
-
-    /**
-     * True when the request's geometry cannot support a runner, in which case both methods degrade to
-     * {@link FixedTargetAndStopLossStrategy} behaviour rather than to undefined behaviour.
-     *
-     * <p>Three cases: a zero/negative risk leg (no R to scale by); a target on the wrong side of the
-     * fill (already through, or malformed); and a floor that would not improve on the original stop
-     * (only reachable at {@code floorGapR > 1.0} with a tight target), which would otherwise leave the
-     * arming write rejected by the ratchet and the position unable to ever take profit.
-     */
-    private static boolean isDegenerateGeometry(double riskR, double sign, double entry, double origSl,
-                                                double target, double profitFloor) {
-        return riskR <= 0.0
-                || sign * (target - entry) <= 0.0
-                || sign * (profitFloor - origSl) <= 0.0;
     }
 
     /**
