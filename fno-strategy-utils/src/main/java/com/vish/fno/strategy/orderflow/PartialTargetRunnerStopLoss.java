@@ -6,7 +6,7 @@ import com.vish.fno.model.order.activeorder.ActiveOrder;
 import lombok.extern.slf4j.Slf4j;
 
 /**
- * Partial target runner ({@code StopLossType.PARTIAL_TARGET_RUNNER}, ADR 0100): at the target, sell the
+ * Partial target runner ({@code StopLossType.PARTIAL_TARGET_RUNNER}, ADR 0101): at the target, sell the
  * lots {@link LotSplit#lotsToSell} gives (the same split as {@link PartialRevisingStopLoss}); trail the
  * rest the way {@link TargetRunnerStopLoss} does — a floor at {@code target − floorGapR·R}, then
  * {@code trailGapR·R} behind the high-water mark.
