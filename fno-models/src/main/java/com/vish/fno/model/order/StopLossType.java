@@ -43,7 +43,7 @@ public enum StopLossType {
     TARGET_RUNNER,
     /**
      * At the target sells the PARTIAL_REVISING lot split (3→2, 4–5→3, 6–7→4, else 2/3), then trails the
-     * runner like TARGET_RUNNER (PartialTargetRunnerStopLoss, ADR 0101). FIXED at 1–2 lots. @since 1.1
+     * runner like TARGET_RUNNER (PartialTargetRunnerStopLoss, ADR 0100). FIXED at 1–2 lots. @since 1.1
      */
     PARTIAL_TARGET_RUNNER
 }
